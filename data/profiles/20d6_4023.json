@@ -1,0 +1,16 @@
+{
+  "name": "PowerA Battle Dragon Bluetooth",
+  "vendor": "20d6",
+  "product": "4023",
+  "rumble": {
+    "transport": "hidraw",
+    "interface": null,
+    "report": [3, "enable", 0, 0, "strong", "weak", 255, 0, 1],
+    "stop": [3, 0, 0, 0, 0, 0, 0, 0, 0],
+    "scale": 50,
+    "keepalive_ms": 0,
+    "min_interval_ms": 33,
+    "swap": false
+  },
+  "notes": "PowerA Battle Dragon Bluetooth dual-rumble: strong uses enable bit 0x02 and field 3; weak uses enable bit 0x01 and field 4."
+}
