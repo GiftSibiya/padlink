@@ -248,7 +248,19 @@ Profiles live in `~/.config/padlink/profiles/<vid>_<pid>.json`:
 }
 ```
 
-The `report` template accepts these tokens: `strong`, `weak` (scaled to `0..scale`), `strong_hi`/`strong_lo`/`weak_hi`/`weak_lo` (16-bit split), `max`, and `any` (`scale` while either motor is on). Set `keepalive_ms` for controllers that stop vibrating after a timeout.
+The `report` template accepts these tokens: `strong`, `weak` (scaled to `0..scale`), `strong_hi`/`strong_lo`/`weak_hi`/`weak_lo` (16-bit split), `max`, `any` (`scale` while either motor is on), and `enable` (a motor-enable bitmask based on the scaled magnitudes). Set `keepalive_ms` for controllers that stop vibrating after a timeout.
+
+Padlink also bundles profiles in `data/profiles/`; a matching profile is used automatically when no user profile with the same VID:PID exists. User profiles in `~/.config/padlink/profiles/` take precedence. The `enable` token sets motor enable bits after magnitude scaling: bit `0x02` for strong and bit `0x01` for weak. For example, Padlink supports both rumble motors on the PowerA Battle Dragon Bluetooth (`20D6:4023`), whose output report uses this nonstandard motor-enable bitmask:
+
+```sh
+padlink info 20d6:4023
+padlink rumble 20d6:4023 --strong 100 --weak 0 --ms 800
+padlink rumble 20d6:4023 --strong 0 --weak 100 --ms 800
+padlink rumble 20d6:4023 --strong 100 --weak 100 --ms 800
+padlink bridge 20d6:4023 --mode xbox360 --wait
+```
+
+The bundled profile is for Bluetooth PID `20D6:4023`; it does not claim support for USB PID `20D6:4022`.
 
 ## Logs
 

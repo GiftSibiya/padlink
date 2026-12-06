@@ -12,7 +12,8 @@ use serde_json::{Map, Value, json};
 
 use crate::{paths, py};
 
-pub const TOKENS: [&str; 8] = ["strong", "weak", "strong_hi", "strong_lo", "weak_hi", "weak_lo", "max", "any"];
+pub const TOKENS: [&str; 9] =
+    ["strong", "weak", "strong_hi", "strong_lo", "weak_hi", "weak_lo", "max", "any", "enable"];
 
 /// How to turn (strong, weak) motor levels into a device's output report.
 ///
@@ -83,6 +84,7 @@ impl RumbleSpec {
                         0
                     }
                 }
+                "enable" => (if s > 0 { 0x02 } else { 0 }) | (if w > 0 { 0x01 } else { 0 }),
                 _ => return None,
             })
         };
@@ -234,12 +236,29 @@ pub fn load(vendor: u16, product: u16, dir: Option<&Path>) -> io::Result<Option<
     let path = profile_path(vendor, product, dir);
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if dir.is_some() {
+                return Ok(None);
+            }
+            return load_bundled(vendor, product);
+        }
         Err(e) => return Err(e),
     };
     let invalid = |e: String| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", path.display()));
     let value: Value = serde_json::from_str(&text).map_err(|e| invalid(e.to_string()))?;
     Profile::from_value(&value).map(Some).map_err(invalid)
+}
+
+fn load_bundled(vendor: u16, product: u16) -> io::Result<Option<Profile>> {
+    const BUNDLED: &[&str] = &[include_str!("../../../data/profiles/20d6_4023.json")];
+    for text in BUNDLED {
+        let value: Value = serde_json::from_str(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let profile = Profile::from_value(&value).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        if (profile.vendor, profile.product) == (vendor, product) {
+            return Ok(Some(profile));
+        }
+    }
+    Ok(None)
 }
 
 pub fn load_or_new(vendor: u16, product: u16, name: &str) -> io::Result<Profile> {
@@ -268,5 +287,42 @@ mod tests {
         assert_eq!(q.rumble.unwrap().report, vec![json!(5), json!("strong")]);
         assert!(load(0x1234, 0x5678, Some(&dir)).unwrap().is_none());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn enable_token_uses_scaled_magnitudes_and_preserves_other_tokens() {
+        let spec = RumbleSpec {
+            report: vec![json!(3), json!("enable"), json!("strong"), json!("weak"), json!("max"), json!("any")],
+            scale: 100,
+            ..RumbleSpec::default()
+        };
+        assert_eq!(spec.render(0xFFFF, 0).unwrap(), vec![3, 2, 100, 0, 100, 100]);
+        assert_eq!(spec.render(0, 0xFFFF).unwrap(), vec![3, 1, 0, 100, 100, 100]);
+        assert_eq!(spec.render(0xFFFF, 0xFFFF).unwrap(), vec![3, 3, 100, 100, 100, 100]);
+        assert_eq!(spec.render(0, 0).unwrap(), vec![3, 0, 0, 0, 0, 0]);
+        // A nonzero input that rounds to zero after scaling must not enable a motor.
+        assert_eq!(spec.render(1, 0).unwrap(), vec![3, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn stop_report_precedes_template_rendering() {
+        let spec = RumbleSpec {
+            report: vec![json!(3), json!("enable")],
+            stop: Some(vec![json!(3), json!(0)]),
+            ..RumbleSpec::default()
+        };
+        assert_eq!(spec.render(0, 0).unwrap(), vec![3, 0]);
+        assert_eq!(spec.render(0xFFFF, 0).unwrap(), vec![3, 2]);
+    }
+
+    #[test]
+    fn bundled_battle_dragon_profile_loads_and_renders_confirmed_packets() {
+        let profile = load_bundled(0x20D6, 0x4023).unwrap().expect("bundled profile");
+        assert_eq!(profile.name, "PowerA Battle Dragon Bluetooth");
+        let spec = profile.rumble.unwrap();
+        assert_eq!(spec.render(0xFFFF, 0).unwrap(), vec![3, 2, 0, 0, 50, 0, 255, 0, 1]);
+        assert_eq!(spec.render(0, 0xFFFF).unwrap(), vec![3, 1, 0, 0, 0, 50, 255, 0, 1]);
+        assert_eq!(spec.render(0xFFFF, 0xFFFF).unwrap(), vec![3, 3, 0, 0, 50, 50, 255, 0, 1]);
+        assert_eq!(spec.render(0, 0).unwrap(), vec![3, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 }
